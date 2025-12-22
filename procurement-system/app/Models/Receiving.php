@@ -3,10 +3,11 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\DB; // Tambahkan ini
+use Illuminate\Support\Facades\DB;
 
 class Receiving extends Model
 {
+    // Mengatur Primary Key karena bukan 'id'
     protected $primaryKey = 'receiving_id';
 
     protected $fillable = [
@@ -19,7 +20,8 @@ class Receiving extends Model
 
     public $timestamps = true;
 
-    // Relationships
+    // --- Relationships ---
+
     public function purchaseOrder()
     {
         return $this->belongsTo(PurchaseOrder::class, 'po_id');
@@ -30,86 +32,63 @@ class Receiving extends Model
         return $this->belongsTo(Warehouse::class, 'warehouse_id');
     }
 
-    // Method untuk mendapatkan details
-    public function getDetailsAttribute()
+    /**
+     * PERBAIKAN: Gunakan Relationship HasMany jika Anda memiliki model ReceivingDetail.
+     * Jika belum ada, gunakan DB Facade seperti di bawah ini namun lebih rapi.
+     */
+    public function details()
+    {
+        // Asumsi nama tabel detail adalah receiving_details
+        return DB::table('receiving_details')->where('receiving_id', $this->receiving_id)->get();
+    }
+
+    // --- Accessors ---
+
+    // Menghitung total quantity received dengan cara yang lebih simpel
+    public function getTotalReceivedAttribute()
     {
         return DB::table('receiving_details')
             ->where('receiving_id', $this->receiving_id)
-            ->get();
+            ->sum('quantity_received') ?: 0; // Lebih ringkas daripada select raw
     }
 
-    // Method untuk menambah detail penerimaan
-    public function addDetail($materialId, $quantityReceived)
-    {
-        return DB::table('receiving_details')->insert([
-            'receiving_id' => $this->receiving_id,
-            'material_id' => $materialId,
-            'quantity_received' => $quantityReceived,
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
-    }
+    // --- Logic Update Stok ---
 
-    // Method untuk menghitung total quantity received
-    public function getTotalReceivedAttribute()
-    {
-        $total = DB::table('receiving_details')
-            ->where('receiving_id', $this->receiving_id)
-            ->select(DB::raw('SUM(quantity_received) as total'))
-            ->first();
-
-        return $total ? $total->total : 0;
-    }
-
-    // Update stock ketika receiving disimpan
     protected static function booted()
     {
         static::created(function ($receiving) {
-            // Update stock otomatis (jika status COMPLETE)
             if ($receiving->status === 'COMPLETE') {
                 $receiving->updateStock();
             }
         });
 
         static::updated(function ($receiving) {
-            // Update stock jika status berubah ke COMPLETE
+            // Hanya update jika status BERUBAH menjadi COMPLETE
             if ($receiving->isDirty('status') && $receiving->status === 'COMPLETE') {
                 $receiving->updateStock();
             }
         });
     }
 
-    // Method untuk update stock
     public function updateStock()
     {
-        $details = $this->details; // Menggunakan accessor yang sudah dibuat
+        $details = $this->details(); // Memanggil method details()
 
         foreach ($details as $detail) {
-            // Cek apakah stock sudah ada
-            $existingStock = DB::table('stocks')
-                ->where('warehouse_id', $this->warehouse_id)
-                ->where('material_id', $detail->material_id)
-                ->first();
-
-            if ($existingStock) {
-                // Update quantity
-                DB::table('stocks')
-                    ->where('warehouse_id', $this->warehouse_id)
-                    ->where('material_id', $detail->material_id)
-                    ->update([
-                        'quantity' => DB::raw("quantity + {$detail->quantity_received}"),
-                        'updated_at' => now(),
-                    ]);
-            } else {
-                // Insert baru
-                DB::table('stocks')->insert([
+            // Gunakan updateOrInsert untuk mempersingkat kodingan (Cek & Update sekaligus)
+            DB::table('stocks')->updateOrInsert(
+                [
                     'warehouse_id' => $this->warehouse_id,
-                    'material_id' => $detail->material_id,
-                    'quantity' => $detail->quantity_received,
-                    'created_at' => now(),
+                    'material_id'  => $detail->material_id,
+                ],
+                [
+                    // DB::raw digunakan untuk mencegah data lama tertimpa (ditambahkan)
+                    'quantity'   => DB::raw("quantity + {$detail->quantity_received}"),
                     'updated_at' => now(),
-                ]);
-            }
+                    // created_at hanya diisi jika data baru di-insert
+                    'created_at' => DB::raw('IFNULL(created_at, NOW())') 
+                ]
+            );
         }
     }
 }
