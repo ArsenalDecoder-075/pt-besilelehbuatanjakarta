@@ -9,9 +9,13 @@ use App\Http\Controllers\SupplierMaterialController;
 use App\Http\Controllers\PurchaseOrderController;
 use App\Http\Controllers\ReceivingController;
 use App\Http\Controllers\StockController;
-
 use Illuminate\Support\Facades\Route;
 
+/*
+|--------------------------------------------------------------------------
+| Public Route
+|--------------------------------------------------------------------------
+*/
 Route::get('/', function () {
     return view('welcome');
 });
@@ -33,7 +37,7 @@ Route::resource('suppliers', SupplierController::class);
 Route::resource('stocks', StockController::class);
 
 Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
-Route::get('/', [DashboardController::class, 'index'])->name('home');
+// Route::get('/', [DashboardController::class, 'index'])->name('home');
 
 // Master Data
 // Supplier Routes
